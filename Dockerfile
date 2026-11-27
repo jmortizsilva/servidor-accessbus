@@ -1,5 +1,5 @@
 # Compilación: instala todo, compila el TypeScript a dist/ y quita lo de desarrollo.
-FROM node:20 AS build
+FROM node:24 AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -8,7 +8,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # Ejecución: solo lo compilado y las dependencias de producción.
-FROM node:20-slim AS runtime
+FROM node:24-slim AS runtime
 ENV NODE_ENV=production
 # Commit del que sale la imagen. Opcional: `/` dice igualmente cuándo se construyó el código.
 ARG COMMIT=""
