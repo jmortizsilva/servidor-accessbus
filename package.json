@@ -1,0 +1,30 @@
+{
+  "name": "servidor-accessbus",
+  "version": "1.0.0",
+  "description": "Intermediario entre AccessBus y la API de la EMT de Madrid: guarda las credenciales para que no viajen en la app.",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx watch src/index.ts",
+    "comprobar-tipos": "tsc --noEmit",
+    "lint": "eslint .",
+    "formatear": "eslint . --fix",
+    "test": "vitest run",
+    "verificar": "npm run comprobar-tipos && npm run lint && npm test"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "^10.2.1",
+    "fastify": "^5.2.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.19.0",
+    "@types/node": "^22.13.1",
+    "eslint": "^9.19.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.23.0",
+    "vitest": "^3.0.5"
+  }
+}

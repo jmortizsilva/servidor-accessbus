@@ -1,0 +1,17 @@
+# Copia del docker-compose.yml que va en ~/compose/accessbus del VPS. Ahí se usa ESTE contenido;
+# el fichero del repositorio es solo la referencia.
+services:
+  accessbus:
+    build: /home/jmortiz/apps/accessbus
+    container_name: accessbus
+    # always y no unless-stopped: podman-restart.service solo levanta al arrancar la máquina los
+    # contenedores con restart-policy=always (pasó con notificaciones el 2026-09-07).
+    restart: always
+    ports:
+      # En todas las interfaces: Caddy corre en Docker y no alcanza el localhost del anfitrión.
+      # Lo que impide entrar desde internet es el cortafuegos, no esto.
+      - "0.0.0.0:8094:8080"
+    environment:
+      TZ: Europe/Madrid
+    env_file:
+      - ./.env
