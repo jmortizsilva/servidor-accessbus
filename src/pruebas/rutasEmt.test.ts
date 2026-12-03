@@ -18,6 +18,16 @@ describe('consultas permitidas', () => {
     expect(consultaPermitida(metodo, ruta)?.tipo).toBe(tipo);
   });
 
+  it('acepta las coordenadas con todos los decimales que da el GPS', () => {
+    // Así las escribe JavaScript a partir de lo que da el GPS.
+    const lat = String(40.41677512345679);
+    const lon = String(-3.7037901234567);
+    expect(lat.split('.')[1].length).toBeGreaterThan(10);
+    expect(
+      consultaPermitida('GET', `/v2/transport/busemtmad/stops/arroundxy/${lon}/${lat}/3000/`)?.tipo,
+    ).toBe('cercanas');
+  });
+
   it('no deja pasar nada de la cuenta ni de otras partes de la API', () => {
     expect(consultaPermitida('GET', '/v2/mobilitylabs/user/login/')).toBeUndefined();
     expect(consultaPermitida('GET', '/v1/mobilitylabs/user/whoami/')).toBeUndefined();

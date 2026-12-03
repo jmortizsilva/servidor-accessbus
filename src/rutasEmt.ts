@@ -34,7 +34,11 @@ const HORA = 60 * MINUTO;
 // la izquierda cuentan: «001» y «1» son líneas distintas, así que no se normaliza nada.
 const ID = '[0-9A-Za-z]{1,8}';
 const FECHA = '\\d{8}';
-const NUMERO = '-?\\d{1,3}(?:\\.\\d{1,10})?';
+// El GPS del iPhone da 14 o 15 decimales («40.41677512345679»), y JavaScript los escribe
+// todos al montar la ruta. Con un tope de 10, todas las paradas cercanas daban 404 en el
+// iPhone (2026-12-03), aunque las pruebas con coordenadas cortas pasaban. 17 es lo más que
+// escribe un número de JavaScript.
+const NUMERO = '-?\\d{1,3}(?:\\.\\d{1,17})?';
 
 interface Patron {
   tipo: TipoConsulta;
