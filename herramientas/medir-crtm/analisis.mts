@@ -14,6 +14,11 @@ const UMBRAL_S = 30;
 /** Fallos seguidos de todas las paradas que cuentan como caída del servicio. */
 const APAGON_MIN = 10;
 export const HORIZONTES_MIN = [2, 5, 10, 15];
+/**
+ * Un viaje que desaparece cuando aún anunciaba una hora lejana no ha pasado: ha salido de la
+ * lista por otro motivo. Sin este filtro, la primera grabación daba errores de seis horas.
+ */
+const PASO_MAX_MIN = 10;
 
 interface Observacion {
   t: number;
@@ -126,6 +131,13 @@ export interface Informe {
   gruposConVariosTrayectos: string[];
   /** Minutos antes de pasar en que cada viaje que cambió se apartó del horario por primera vez. */
   minutosEnVivo: number[];
+  /**
+   * Regla conservadora: en vivo solo desde que la hora se ha movido respecto a la primera vez que
+   * se vio. No puede dar falsos "en vivo"; lo que se mide es con cuántos minutos de antelación avisa.
+   */
+  minutosDesdeQueSeMueve: number[];
+  /** Viajes que se movieron y salieron de la lista sin haber pasado: no cuentan en la precisión. */
+  desaparicionesSinPaso: number;
   /** Por horizonte en minutos: segundos entre el paso real y la hora anunciada (+ = llegó tarde). */
   errores: Record<number, number[]>;
 }
@@ -170,9 +182,17 @@ export function analizar(muestras: Muestra[]): Informe {
   }
 
   const minutosEnVivo: number[] = [];
+  const minutosDesdeQueSeMueve: number[] = [];
+  let desaparicionesSinPaso = 0;
   const errores: Record<number, number[]> = Object.fromEntries(HORIZONTES_MIN.map((h) => [h, []]));
   for (const v of moviles) {
     if (v.desaparece == null) continue;
+    if (Math.abs(v.obs[v.obs.length - 1].hora - v.desaparece) > PASO_MAX_MIN * 60_000) {
+      desaparicionesSinPaso++;
+      continue;
+    }
+    const movida = v.obs.find((o) => Math.abs(o.hora - v.obs[0].hora) > UMBRAL_S * 1000);
+    if (movida) minutosDesdeQueSeMueve.push((v.desaparece - movida.t) / 60_000);
     const primera = v.obs.find((o) => fueraDeHorario(v, o));
     if (primera) minutosEnVivo.push((v.desaparece - primera.t) / 60_000);
     for (const h of HORIZONTES_MIN) {
@@ -205,12 +225,14 @@ export function analizar(muestras: Muestra[]): Informe {
       .filter(([, t]) => t.size > 1)
       .map(([g, t]) => `${g} (${t.size} trayectos)`),
     minutosEnVivo,
+    minutosDesdeQueSeMueve,
+    desaparicionesSinPaso,
     errores,
   };
 }
 
 /** Sin datos, un guion en vez de NaN. */
-const red = (x: number) => (Number.isNaN(x) ? "—" : String(Math.round(x)));
+const red = (x: number) => (Number.isNaN(x) ? '—' : String(Math.round(x)));
 const pct = (n: number, total: number) => (total ? `${Math.round((100 * n) / total)} %` : '—');
 const hora = (t: number) =>
   new Date(t).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', dateStyle: 'short', timeStyle: 'short' });
@@ -237,8 +259,14 @@ export function formatearInforme(i: Informe): string {
     `  Los viajes en vivo se apartan del horario unos ${red(percentil(i.minutosEnVivo, 50))}` +
       ` min antes de pasar (mediana de ${i.minutosEnVivo.length})`,
     '',
+    'REGLA "EN VIVO = SU HORA YA SE HA MOVIDO" (no puede dar falsos en vivo)',
+    `  Avisa unos ${red(percentil(i.minutosDesdeQueSeMueve, 50))} min antes de pasar` +
+      ` (mediana de ${i.minutosDesdeQueSeMueve.length}); con 5 min o más, ` +
+      `${pct(i.minutosDesdeQueSeMueve.filter((m) => m >= 5).length, i.minutosDesdeQueSeMueve.length)}`,
+    '',
     'PRECISIÓN DE LOS VIAJES EN VIVO (paso real menos hora anunciada; + = pasó más tarde)',
     '  El paso real se sabe con un margen de una consulta: el viaje desaparece de la lista.',
+    `  Descartados porque salieron de la lista sin pasar: ${i.desaparicionesSinPaso}`,
     ...HORIZONTES_MIN.map((h) => {
       const e = i.errores[h];
       const abs = e.map(Math.abs);

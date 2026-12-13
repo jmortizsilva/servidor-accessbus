@@ -82,6 +82,18 @@ describe('analizar', () => {
     expect(i.errores[2]).toEqual([0]);
     // Se apartó del horario en el minuto 10, 15 antes de pasar.
     expect(i.minutosEnVivo).toEqual([15]);
+    expect(i.minutosDesdeQueSeMueve).toEqual([15]);
+  });
+
+  it('no toma por paso un viaje que sale de la lista anunciando una hora lejana', () => {
+    // Se mueve de 11:00:00 a 11:02:00 y desaparece en el minuto 5, a una hora de su llegada.
+    const lejano = [0, 1, 2, 3, 4, 5].map((m) =>
+      muestra(m, m < 5 ? [llegada('10:40:00', m < 2 ? '11:00:00' : '11:02:00')] : []),
+    );
+    const i = analizar(lejano);
+    expect(i.cambian).toBe(1);
+    expect(i.desaparicionesSinPaso).toBe(1);
+    expect(i.errores[2]).toEqual([]);
   });
 
   it('cuenta una caída cuando fallan todas las consultas diez minutos o más', () => {
