@@ -85,6 +85,23 @@ describe('analizar', () => {
     expect(i.minutosDesdeQueSeMueve).toEqual([15]);
   });
 
+  it('mide la cobertura con los autobuses que pasaron', () => {
+    const i = analizar(muestras);
+    // Solo pasa el de las 10:00, que iba en vivo; los otros siguen en la lista al acabar.
+    expect(i.pasados).toBe(1);
+    expect(i.pasadosEnVivo).toBe(1);
+    expect(i.coberturaPorLinea).toEqual(['671: 1 de 1']);
+  });
+
+  it('un viaje que falta en una consulta y vuelve no ha pasado todavía', () => {
+    const conHueco = [0, 1, 2, 3, 4].map((m) =>
+      muestra(m, m === 2 ? [] : [llegada('10:00:00', '10:23:15')]),
+    );
+    const i = analizar(conHueco);
+    expect(i.conHuecos).toBe(1);
+    expect(i.pasados).toBe(0);
+  });
+
   it('no toma por paso un viaje que sale de la lista anunciando una hora lejana', () => {
     // Se mueve de 11:00:00 a 11:02:00 y desaparece en el minuto 5, a una hora de su llegada.
     const lejano = [0, 1, 2, 3, 4, 5].map((m) =>

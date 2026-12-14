@@ -19,6 +19,8 @@ export const HORIZONTES_MIN = [2, 5, 10, 15];
  * lista por otro motivo. Sin este filtro, la primera grabación daba errores de seis horas.
  */
 const PASO_MAX_MIN = 10;
+/** Para medir la cobertura, solo viajes vistos con tiempo de sobra para que se movieran. */
+const SEGUIMIENTO_MIN = 10;
 
 interface Observacion {
   t: number;
@@ -37,8 +39,12 @@ export interface Viaje {
   obs: Observacion[];
   /** SAEStatus de la línea en la última consulta en que salió el viaje. */
   sae?: boolean;
-  /** Primera consulta correcta en que ya no estaba: el autobús pasó entre esa y la anterior. */
+  /** Primera consulta correcta, tras la última en que salió, en que ya no estaba. */
   desaparece?: number;
+  /** Cuántas llegadas traía la lista en esa consulta: si va llena, pudo echarlo otro viaje. */
+  largoAlDesaparecer?: number;
+  /** Veces que faltó de la lista y luego volvió. */
+  huecos: number;
 }
 
 function trayecto(hora: string, viaje: string): number | null {
@@ -60,15 +66,22 @@ export function agruparViajes(muestras: Muestra[]): Viaje[] {
       ahora.add(clave);
       let v = viajes.get(clave);
       if (!v) {
-        v = { parada: m.parada, linea: l.linea, nombre: l.nombre, sentido: l.sentido, viaje: l.viaje, obs: [] };
+        v = { parada: m.parada, linea: l.linea, nombre: l.nombre, sentido: l.sentido, viaje: l.viaje, obs: [], huecos: 0 };
         viajes.set(clave, v);
+      }
+      if (v.desaparece != null) {
+        v.huecos++;
+        v.desaparece = v.largoAlDesaparecer = undefined;
       }
       v.obs.push({ t: m.t, hora: Date.parse(l.hora), trayecto: trayecto(l.hora, l.viaje) });
       v.sae = m.sae?.[l.linea];
     }
     for (const clave of anteriores.get(m.parada) ?? []) {
       const v = viajes.get(clave);
-      if (v && !ahora.has(clave) && v.desaparece == null) v.desaparece = m.t;
+      if (v && !ahora.has(clave) && v.desaparece == null) {
+        v.desaparece = m.t;
+        v.largoAlDesaparecer = m.llegadas.length;
+      }
     }
     anteriores.set(m.parada, ahora);
   }
@@ -138,6 +151,25 @@ export interface Informe {
   minutosDesdeQueSeMueve: number[];
   /** Viajes que se movieron y salieron de la lista sin haber pasado: no cuentan en la precisión. */
   desaparicionesSinPaso: number;
+  /**
+   * Cobertura: de los autobuses que pasaron y se siguieron al menos SEGUIMIENTO_MIN antes, cuántos
+   * llevaban datos en vivo. Es cuántas veces la app podría decir "llega en" y no solo "previsto".
+   */
+  pasados: number;
+  pasadosEnVivo: number;
+  /** "671: 12 de 15", de menos a más cobertura. */
+  coberturaPorLinea: string[];
+  /** Viajes que faltaron de la lista en alguna consulta y luego volvieron. */
+  conHuecos: number;
+  /** Los que se movieron y se esfumaron: qué tienen en común. */
+  esfumados: {
+    porLinea: string[];
+    porHora: string[];
+    /** Minutos que aún anunciaban al desaparecer. */
+    minutosRestantes: number[];
+    /** Cuántos desaparecieron con la lista de la parada tan llena como nunca: los echó otro viaje. */
+    conListaLlena: number;
+  };
   /** Por horizonte en minutos: segundos entre el paso real y la hora anunciada (+ = llegó tarde). */
   errores: Record<number, number[]>;
 }
@@ -208,6 +240,28 @@ export function analizar(muestras: Muestra[]): Informe {
     }
   }
 
+  const pasa = (v: Viaje) =>
+    v.desaparece != null && Math.abs(v.obs[v.obs.length - 1].hora - v.desaparece) <= PASO_MAX_MIN * 60_000;
+  const seguidos = viajes.filter((v) => pasa(v) && v.obs[0].t <= v.desaparece! - SEGUIMIENTO_MIN * 60_000);
+  const porLinea = new Map<string, [number, number]>();
+  for (const v of seguidos) {
+    const [vivos, total] = porLinea.get(v.nombre) ?? [0, 0];
+    porLinea.set(v.nombre, [vivos + (cambia(v) ? 1 : 0), total + 1]);
+  }
+
+  const largoMaximo = new Map<string, number>();
+  for (const m of muestras) {
+    if (m.llegadas) largoMaximo.set(m.parada, Math.max(largoMaximo.get(m.parada) ?? 0, m.llegadas.length));
+  }
+  const esfumados = moviles.filter((v) => v.desaparece != null && !pasa(v));
+  const contar = (claves: string[]) => {
+    const cuentas = new Map<string, number>();
+    for (const c of claves) cuentas.set(c, (cuentas.get(c) ?? 0) + 1);
+    return [...cuentas].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c}: ${n}`);
+  };
+  const horaLocal = (t: number) =>
+    new Date(t).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit' }) + ' h';
+
   return {
     consultas: muestras.length,
     fallidas: fallidas.length,
@@ -227,6 +281,18 @@ export function analizar(muestras: Muestra[]): Informe {
     minutosEnVivo,
     minutosDesdeQueSeMueve,
     desaparicionesSinPaso,
+    pasados: seguidos.length,
+    pasadosEnVivo: seguidos.filter(cambia).length,
+    coberturaPorLinea: [...porLinea]
+      .sort((a, b) => a[1][0] / a[1][1] - b[1][0] / b[1][1])
+      .map(([l, [vivos, total]]) => `${l}: ${vivos} de ${total}`),
+    conHuecos: viajes.filter((v) => v.huecos > 0).length,
+    esfumados: {
+      porLinea: contar(esfumados.map((v) => `${v.nombre} en ${v.parada}`)),
+      porHora: contar(esfumados.map((v) => horaLocal(v.desaparece!))),
+      minutosRestantes: esfumados.map((v) => (v.obs[v.obs.length - 1].hora - v.desaparece!) / 60_000),
+      conListaLlena: esfumados.filter((v) => v.largoAlDesaparecer === largoMaximo.get(v.parada)).length,
+    },
     errores,
   };
 }
@@ -263,6 +329,17 @@ export function formatearInforme(i: Informe): string {
     `  Avisa unos ${red(percentil(i.minutosDesdeQueSeMueve, 50))} min antes de pasar` +
       ` (mediana de ${i.minutosDesdeQueSeMueve.length}); con 5 min o más, ` +
       `${pct(i.minutosDesdeQueSeMueve.filter((m) => m >= 5).length, i.minutosDesdeQueSeMueve.length)}`,
+    '',
+    `COBERTURA (autobuses que pasaron, seguidos ${SEGUIMIENTO_MIN} min o más)`,
+    `  Con datos en vivo: ${i.pasadosEnVivo} de ${i.pasados} (${pct(i.pasadosEnVivo, i.pasados)}); el resto, solo horario`,
+    `  Por línea: ${i.coberturaPorLinea.join(', ')}`,
+    '',
+    'VIAJES QUE SE ESFUMAN (se movieron y salieron de la lista sin pasar)',
+    `  ${i.esfumados.minutosRestantes.length}; aún anunciaban unos ${red(percentil(i.esfumados.minutosRestantes, 50))} min`,
+    `  Con la lista de la parada tan llena como nunca: ${i.esfumados.conListaLlena}`,
+    `  Por línea y parada: ${i.esfumados.porLinea.slice(0, 10).join(', ')}`,
+    `  Por hora: ${i.esfumados.porHora.slice(0, 10).join(', ')}`,
+    `  Viajes (de todos) que faltaron un rato y volvieron: ${i.conHuecos}`,
     '',
     'PRECISIÓN DE LOS VIAJES EN VIVO (paso real menos hora anunciada; + = pasó más tarde)',
     '  El paso real se sabe con un margen de una consulta: el viaje desaparece de la lista.',
