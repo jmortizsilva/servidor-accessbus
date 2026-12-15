@@ -9,8 +9,11 @@ export const GTFS_PRUEBA: Record<string, string> = {
     '8__626___,CRTM,626,"LAS ROZAS-MAJADAHONDA, VILLANUEVA"\n' +
     '8_N_303___,CRTM,N303,MADRID-ARGANDA\n',
   'stops.txt':
-    'stop_id,stop_code,stop_name\n' +
-    'par_8_00001,00001,CABECERA\npar_8_00002,00002,INTERMEDIA\npar_8_00003,00003,FINAL\n',
+    'stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type\n' +
+    'par_8_00001,00001,CABECERA,40.4,-3.8,0\n' +
+    'par_8_00002,00002,INTERMEDIA,40.45,-3.8,0\n' +
+    'par_8_00003,00003,FINAL,40.5,-3.8,0\n' +
+    'est_8_1,,ESTACIÓN,40.5,-3.8,1\n',
   // L = laborables (lunes a viernes) y F, que funciona los mismos días: dos servicios que
   // coinciden, como pasa en el GTFS real.
   'calendar.txt':

@@ -36,7 +36,8 @@ export function peticionParaRegistro(req: FastifyRequest): Record<string, unknow
   if (ruta.startsWith(`${PREFIJO_EMT}/`)) {
     url = `${PREFIJO_EMT}/${consultaPermitida(req.method, rutaPedida(req.url))?.tipo ?? 'no-permitida'}`;
   } else if (ruta.startsWith(`${PREFIJO_CRTM}/`)) {
-    url = `${PREFIJO_CRTM}/${ruta.endsWith('/salidas') ? 'salidas' : 'otra'}`;
+    const tipo = ruta.endsWith('/salidas') ? 'salidas' : ruta === `${PREFIJO_CRTM}/indice` ? 'indice' : 'otra';
+    url = `${PREFIJO_CRTM}/${tipo}`;
   }
   return { method: req.method, url, remoteAddress: req.ip };
 }
@@ -127,6 +128,22 @@ export async function crearServidor(opciones: {
       return respuesta;
     },
   );
+
+  // El índice de líneas y paradas que la app guarda. Con el ETag de lo que ya tiene, 304 y sin
+  // datos: la app pregunta cada día y el índice cambia cada varias semanas.
+  app.get(`${PREFIJO_CRTM}/indice`, async (request, reply) => {
+    if (!autorizada(request, reply)) return reply;
+    const indice = opciones.crtm?.indice();
+    if (!indice) return reply.code(503).send({ error: 'indice no disponible' });
+    reply.header('etag', indice.etag).header('cache-control', 'no-cache');
+    if (request.headers['if-none-match'] === indice.etag) return reply.code(304).send();
+    reply.type('application/json; charset=utf-8');
+    // Ya va comprimido desde que se generó; casi todos los clientes lo aceptan (iOS siempre).
+    if (/\bgzip\b/.test(String(request.headers['accept-encoding'] ?? ''))) {
+      return reply.header('content-encoding', 'gzip').send(indice.gzip);
+    }
+    return reply.send(indice.json);
+  });
 
   const limpieza = setInterval(() => cliente.limpiar(), 10 * 60 * 1000);
   limpieza.unref();

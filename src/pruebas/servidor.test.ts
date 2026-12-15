@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ClienteEmt, ErrorEmt } from '../clienteEmt';
@@ -145,6 +146,14 @@ describe('lo que se anota de cada petición', () => {
   });
 });
 
+const JSON_INDICE = Buffer.from('{"version":"20261205","paradas":[]}');
+const INDICE = {
+  version: '20261205',
+  etag: '"20261205-abc"',
+  json: JSON_INDICE,
+  gzip: gzipSync(JSON_INDICE),
+};
+
 describe('horarios de los interurbanos', () => {
   const RESPUESTA = {
     datos: '20261205',
@@ -159,6 +168,7 @@ describe('horarios de los interurbanos', () => {
       return codigo === '06516' ? RESPUESTA : null;
     },
     version: () => (cargados ? '20261205' : null),
+    indice: () => (cargados ? INDICE : undefined),
     parar: () => {},
   };
   let conCrtm: FastifyInstance;
@@ -215,6 +225,43 @@ describe('horarios de los interurbanos', () => {
       cargados = true;
     }
     expect((await conCrtm.inject({ method: 'GET', url: '/' })).json().crtm).toBe('20261205');
+  });
+
+  const pedirIndice = (cabeceras: Record<string, string> = {}, clave = CLAVE) =>
+    conCrtm.inject({
+      method: 'GET',
+      url: '/crtm/indice',
+      headers: { 'x-app-key': clave, ...cabeceras },
+    });
+
+  it('da el índice comprimido, con su ETag', async () => {
+    const res = await pedirIndice({ 'accept-encoding': 'gzip, deflate' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers.etag).toBe(INDICE.etag);
+    expect(res.headers['content-encoding']).toBe('gzip');
+    expect(gunzipSync(res.rawPayload).toString()).toBe(JSON_INDICE.toString());
+  });
+
+  it('sin gzip, lo da sin comprimir', async () => {
+    const res = await pedirIndice();
+    expect(res.headers['content-encoding']).toBeUndefined();
+    expect(res.json()).toEqual({ version: '20261205', paradas: [] });
+  });
+
+  it('si la app ya tiene ese índice, 304 sin datos', async () => {
+    const res = await pedirIndice({ 'if-none-match': INDICE.etag });
+    expect(res.statusCode).toBe(304);
+    expect(res.rawPayload.length).toBe(0);
+  });
+
+  it('el índice también pide la clave, y sin índice todavía, 503', async () => {
+    expect((await pedirIndice({}, '')).statusCode).toBe(401);
+    cargados = false;
+    try {
+      expect((await pedirIndice()).statusCode).toBe(503);
+    } finally {
+      cargados = true;
+    }
   });
 
   it('en el registro no queda el número de parada', () => {

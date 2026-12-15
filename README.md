@@ -34,7 +34,7 @@ Por qué es un servicio aparte y no una parte de `servidor-notificaciones`: comp
 contenedor con EasyWeather hacía que cada despliegue de una app parara la otra, que un fallo de
 una pudiera tumbar la otra y que las dos gastaran el mismo límite de peticiones por IP.
 
-## Horarios de los interurbanos
+## Interurbanos: horarios e índice
 
 - **`GET /crtm/paradas/<código>/salidas`**, con la cabecera `X-App-Key`. El código es el del
   Consorcio tal cual: casi siempre cinco cifras (`06516`), pero algunas paradas de Madrid
@@ -54,7 +54,19 @@ una pudiera tumbar la otra y que las dos gastaran el mismo límite de peticiones
   proceso llega a unos 300 MB.
 - **Respuestas de error**: 400 si el código no son de una a cinco cifras; 404 si la parada no está en el
   GTFS (una parada que solo es final de línea da una lista vacía, no 404); 503 sin horarios.
-- **Registro**: se anota `/crtm/salidas`, sin la parada.
+- **Registro**: se anota `/crtm/salidas`, sin la parada, y `/crtm/indice`.
+- **`GET /crtm/indice`**, con la cabecera `X-App-Key`: las líneas, recorridos y paradas que la
+  app guarda para buscar sin conexión. Sale del mismo GTFS, en la misma lectura, cada vez que
+  cambia; el municipio de cada parada se consulta a la capa ArcGIS del Consorcio (`M8_Red`) y su
+  nombre está en `src/crtm/municipiosIne.json`. El formato lo lee tal cual
+  `src/data/interurbanos.ts` de AccessBus.
+  - Lleva `ETag`: si la app manda el que tiene en `If-None-Match`, responde 304 sin datos.
+  - Se manda comprimido con gzip (unos 180 KB, 627 KB sin comprimir); se comprime una vez al
+    generarlo.
+  - Si ArcGIS falla, se usan los municipios de la vez anterior; si no los hay, sigue el índice
+    anterior y se reintenta cada hora. Sin ninguno, 503.
+  - Si en el registro sale «municipios que faltan en municipiosIne.json», hay que añadirlos
+    desde el diccionario de municipios del INE.
 - **Licencia del Consorcio** (crtm.es/licencia-de-uso): la app tiene que mostrar «Powered by
   CRTM» con enlace a www.crtm.es y mantener los datos al día.
 - Variables opcionales: `CRTM_GTFS_URL` (otra dirección del GTFS) y `CRTM_CARPETA` (dónde se

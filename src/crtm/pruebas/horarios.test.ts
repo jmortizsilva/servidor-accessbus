@@ -14,7 +14,7 @@ beforeAll(async () => {
   carpeta = await mkdtemp(join(tmpdir(), 'crtm-prueba-'));
   const ruta = join(carpeta, 'gtfs.zip');
   await writeFile(ruta, zipMinimo(GTFS_PRUEBA));
-  horarios = await leerGtfs(ruta);
+  ({ horarios } = await leerGtfs(ruta));
 });
 
 afterAll(async () => {
