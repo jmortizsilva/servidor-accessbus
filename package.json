@@ -1,7 +1,7 @@
 {
   "name": "servidor-accessbus",
   "version": "1.0.0",
-  "description": "Intermediario entre AccessBus y la API de la EMT de Madrid: guarda las credenciales para que no viajen en la app.",
+  "description": "Intermediario entre AccessBus y la API de la EMT de Madrid, y horarios de los interurbanos del CRTM.",
   "license": "MIT",
   "private": true,
   "scripts": {
@@ -16,11 +16,13 @@
   },
   "dependencies": {
     "@fastify/rate-limit": "^10.2.1",
-    "fastify": "^5.2.1"
+    "fastify": "^5.2.1",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",
     "@types/node": "^24.0.0",
+    "@types/yauzl": "^3.4.0",
     "eslint": "^9.19.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",

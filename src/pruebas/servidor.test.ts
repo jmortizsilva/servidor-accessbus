@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ClienteEmt, ErrorEmt } from '../clienteEmt';
+import type { ServicioCrtm } from '../crtm/servicioCrtm';
 import type { ConsultaEmt } from '../rutasEmt';
 import { crearServidor, peticionParaRegistro } from '../servidor';
 
@@ -141,5 +142,81 @@ describe('lo que se anota de cada petición', () => {
 
   it('lo que no es de la EMT queda igual', () => {
     expect(peticionParaRegistro(peticion('GET', '/')).url).toBe('/');
+  });
+});
+
+describe('horarios de los interurbanos', () => {
+  const RESPUESTA = {
+    datos: '20261205',
+    salidas: [{ linea: '626', destino: 'FINAL', rotulo: 'VILLANUEVA', hora: 1 }],
+  };
+  let cargados = true;
+  const consultadas: string[] = [];
+  const crtmFalso: ServicioCrtm = {
+    salidas: (codigo) => {
+      consultadas.push(codigo);
+      if (!cargados) return undefined;
+      return codigo === '06516' ? RESPUESTA : null;
+    },
+    version: () => (cargados ? '20261205' : null),
+    parar: () => {},
+  };
+  let conCrtm: FastifyInstance;
+
+  beforeAll(async () => {
+    conCrtm = await crearServidor({ claveApp: CLAVE, cliente: clienteFalso, crtm: crtmFalso });
+  });
+
+  afterAll(async () => {
+    await conCrtm.close();
+  });
+
+  const pedir = (codigo: string, clave = CLAVE) =>
+    conCrtm.inject({
+      method: 'GET',
+      url: `/crtm/paradas/${codigo}/salidas`,
+      headers: clave ? { 'x-app-key': clave } : {},
+    });
+
+  it('con la clave, devuelve las salidas', async () => {
+    const res = await pedir('06516');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(RESPUESTA);
+  });
+
+  it('sin clave, 401', async () => {
+    expect((await pedir('06516', '')).statusCode).toBe(401);
+  });
+
+  it('un código que no son cinco cifras, 400, y no llega a consultarse', async () => {
+    const antes = consultadas.length;
+    expect((await pedir('6516')).statusCode).toBe(400);
+    expect((await pedir('06516x')).statusCode).toBe(400);
+    expect(consultadas.length).toBe(antes);
+  });
+
+  it('una parada que no está en el GTFS, 404', async () => {
+    expect((await pedir('99999')).statusCode).toBe(404);
+  });
+
+  it('sin horarios cargados todavía, 503, y la salud lo dice', async () => {
+    cargados = false;
+    try {
+      expect((await pedir('06516')).statusCode).toBe(503);
+      expect((await conCrtm.inject({ method: 'GET', url: '/' })).json().crtm).toBeNull();
+    } finally {
+      cargados = true;
+    }
+    expect((await conCrtm.inject({ method: 'GET', url: '/' })).json().crtm).toBe('20261205');
+  });
+
+  it('en el registro no queda el número de parada', () => {
+    const anotado = peticionParaRegistro({
+      method: 'GET',
+      url: '/crtm/paradas/06516/salidas',
+      ip: '203.0.113.7',
+    } as unknown as FastifyRequest);
+    expect(anotado.url).toBe('/crtm/salidas');
+    expect(JSON.stringify(anotado)).not.toMatch(/06516/);
   });
 });

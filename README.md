@@ -1,6 +1,7 @@
 # Servidor de AccessBus
 
-Intermediario entre la app AccessBus y la API de la EMT de Madrid (MobilityLabs).
+Intermediario entre la app AccessBus y la API de la EMT de Madrid (MobilityLabs), y horarios de los
+autobuses interurbanos a partir de los datos abiertos del Consorcio de Transportes (CRTM).
 
 AccessBus consultaba la EMT directamente, con las credenciales dentro de la app. Iban en texto
 plano en el paquete de JavaScript (comprobado el 2026-11-27 con `expo export`): cualquiera con la
@@ -33,6 +34,31 @@ Por qué es un servicio aparte y no una parte de `servidor-notificaciones`: comp
 contenedor con EasyWeather hacía que cada despliegue de una app parara la otra, que un fallo de
 una pudiera tumbar la otra y que las dos gastaran el mismo límite de peticiones por IP.
 
+## Horarios de los interurbanos
+
+- **`GET /crtm/paradas/<código>/salidas`**, con la cabecera `X-App-Key`. El código es el del
+  Consorcio, con sus cinco cifras (`06516`). Devuelve `{ datos, salidas: [{ linea, destino,
+  rotulo, hora }] }`: las salidas de las dos horas siguientes, como mucho 20. `hora` va en
+  milisegundos, `destino` es la parada final y `rotulo`, lo que pone el autobús
+  ("MADRID (Moncloa) por Urb. Montellano"). `datos` es la versión del GTFS.
+- **Son horas del horario, no en vivo.** El Consorcio no publica tiempo real que se pueda
+  usar: su servicio de los widgets mezcla horas en vivo y de horario sin decir cuál es cuál
+  (medido en `herramientas/medir-crtm/`).
+- **De dónde salen**: el GTFS de interurbanos de los datos abiertos del Consorcio
+  (`google_transit_M89.zip`, unos 74 MB). Se descarga al arrancar y cada día a las 4:00, a una
+  carpeta temporal, y solo se vuelve a leer si ha cambiado. Si la descarga falla, se sigue con el
+  anterior; si no hay ninguno cargado, la ruta responde 503 y `/` dice `"crtm": null`.
+- **Memoria**: los 1,4 millones de pasos por parada se guardan agrupados en unos 4.600
+  recorridos. Leerlo cuesta unos segundos y en reposo ocupa unos 25 MB; durante la lectura el
+  proceso llega a unos 300 MB.
+- **Respuestas de error**: 400 si el código no son cinco cifras; 404 si la parada no está en el
+  GTFS (una parada que solo es final de línea da una lista vacía, no 404); 503 sin horarios.
+- **Registro**: se anota `/crtm/salidas`, sin la parada.
+- **Licencia del Consorcio** (crtm.es/licencia-de-uso): la app tiene que mostrar «Powered by
+  CRTM» con enlace a www.crtm.es y mantener los datos al día.
+- Variables opcionales: `CRTM_GTFS_URL` (otra dirección del GTFS) y `CRTM_CARPETA` (dónde se
+  descarga).
+
 ## Desarrollo
 
 ```bash
@@ -59,7 +85,8 @@ Igual que Guárdalo e Inventario: Podman sin root y `podman-compose`, nunca `doc
 | Puerto | **8094** (notificaciones 8091, Guárdalo 8092, Inventario 8093) |
 | Dirección pública | `accessbus.jmortiz.es`, por el Caddy que lleva Agus |
 
-No guarda nada en disco: no hay volumen ni base de datos.
+No hay volumen ni base de datos. Lo único que escribe es el GTFS del Consorcio, en la carpeta
+temporal del contenedor, y se vuelve a descargar tras cada reinicio.
 
 ### Montarlo la primera vez
 

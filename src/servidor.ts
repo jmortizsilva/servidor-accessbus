@@ -1,13 +1,16 @@
-// Las rutas: salud en `/` y la consulta a la EMT en `/emt/<ruta de la EMT>`.
+// Las rutas: salud en `/`, la consulta a la EMT en `/emt/<ruta de la EMT>` y los horarios de los
+// interurbanos en `/crtm/paradas/<código>/salidas`.
 
 import { timingSafeEqual } from 'node:crypto';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ClienteEmt, ErrorEmt } from './clienteEmt';
+import type { ServicioCrtm } from './crtm/servicioCrtm';
 import { consultaPermitida } from './rutasEmt';
 import { infoVersion } from './version';
 
 export const PREFIJO_EMT = '/emt';
+export const PREFIJO_CRTM = '/crtm';
 
 function claveCorrecta(recibida: unknown, esperada: string): boolean {
   if (typeof recibida !== 'string') return false;
@@ -24,20 +27,26 @@ function rutaPedida(url: string): string {
 /**
  * Lo que se anota de cada petición. La ruta de la EMT lleva las coordenadas dentro
  * (`/arroundxy/-3.70/40.41/300/`) y el número de parada, que también dice dónde está alguien, así
- * que de las consultas a la EMT solo se anota el tipo.
+ * que de las consultas a la EMT solo se anota el tipo. Por lo mismo, de los interurbanos no se
+ * anota la parada.
  */
 export function peticionParaRegistro(req: FastifyRequest): Record<string, unknown> {
   const ruta = req.url.split('?')[0];
-  const url = ruta.startsWith(`${PREFIJO_EMT}/`)
-    ? `${PREFIJO_EMT}/${consultaPermitida(req.method, rutaPedida(req.url))?.tipo ?? 'no-permitida'}`
-    : ruta;
+  let url = ruta;
+  if (ruta.startsWith(`${PREFIJO_EMT}/`)) {
+    url = `${PREFIJO_EMT}/${consultaPermitida(req.method, rutaPedida(req.url))?.tipo ?? 'no-permitida'}`;
+  } else if (ruta.startsWith(`${PREFIJO_CRTM}/`)) {
+    url = `${PREFIJO_CRTM}/${ruta.endsWith('/salidas') ? 'salidas' : 'otra'}`;
+  }
   return { method: req.method, url, remoteAddress: req.ip };
 }
 
 export async function crearServidor(opciones: {
   claveApp: string | undefined;
   cliente: ClienteEmt;
+  crtm?: ServicioCrtm;
   limitePorMinuto?: number;
+  ahora?: () => number;
 }): Promise<FastifyInstance> {
   const { claveApp, cliente } = opciones;
   const app = Fastify({
@@ -54,15 +63,29 @@ export async function crearServidor(opciones: {
   });
 
   // Salud y qué código corre: si `construido` es de antes del despliegue, no ha entrado.
-  app.get('/', async () => ({ ok: true, servicio: 'accessbus', ...infoVersion() }));
+  // `crtm` es la versión del GTFS cargada: si es null, aún no hay horarios de interurbanos.
+  app.get('/', async () => ({
+    ok: true,
+    servicio: 'accessbus',
+    ...infoVersion(),
+    crtm: opciones.crtm?.version() ?? null,
+  }));
 
-  async function atender(request: FastifyRequest, reply: FastifyReply) {
+  /** Comprueba la clave de la app. Si no vale, responde y devuelve false. */
+  function autorizada(request: FastifyRequest, reply: FastifyReply): boolean {
     if (!claveApp) {
-      return reply.code(503).send({ error: 'servidor sin configurar' });
+      reply.code(503).send({ error: 'servidor sin configurar' });
+      return false;
     }
     if (!claveCorrecta(request.headers['x-app-key'], claveApp)) {
-      return reply.code(401).send({ error: 'clave invalida' });
+      reply.code(401).send({ error: 'clave invalida' });
+      return false;
     }
+    return true;
+  }
+
+  async function atender(request: FastifyRequest, reply: FastifyReply) {
+    if (!autorizada(request, reply)) return reply;
     const consulta = consultaPermitida(request.method, rutaPedida(request.url), request.body);
     if (!consulta) {
       return reply.code(404).send({ error: 'consulta no permitida' });
@@ -81,6 +104,27 @@ export async function crearServidor(opciones: {
 
   app.get(`${PREFIJO_EMT}/*`, atender);
   app.post(`${PREFIJO_EMT}/*`, atender);
+
+  const ahora = opciones.ahora ?? Date.now;
+  app.get<{ Params: { codigo: string } }>(
+    `${PREFIJO_CRTM}/paradas/:codigo/salidas`,
+    async (request, reply) => {
+      if (!autorizada(request, reply)) return reply;
+      // Las paradas del Consorcio tienen cinco cifras, con los ceros a la izquierda ("06516").
+      const { codigo } = request.params;
+      if (!/^\d{5}$/.test(codigo)) {
+        return reply.code(400).send({ error: 'parada no valida' });
+      }
+      const respuesta = opciones.crtm?.salidas(codigo, ahora());
+      if (respuesta === undefined) {
+        return reply.code(503).send({ error: 'horarios no disponibles' });
+      }
+      if (respuesta === null) {
+        return reply.code(404).send({ error: 'parada desconocida' });
+      }
+      return respuesta;
+    },
+  );
 
   const limpieza = setInterval(() => cliente.limpiar(), 10 * 60 * 1000);
   limpieza.unref();
