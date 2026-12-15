@@ -37,7 +37,8 @@ una pudiera tumbar la otra y que las dos gastaran el mismo límite de peticiones
 ## Horarios de los interurbanos
 
 - **`GET /crtm/paradas/<código>/salidas`**, con la cabecera `X-App-Key`. El código es el del
-  Consorcio, con sus cinco cifras (`06516`). Devuelve `{ datos, salidas: [{ linea, destino,
+  Consorcio tal cual: casi siempre cinco cifras (`06516`), pero algunas paradas de Madrid
+  capital tienen menos (`1069`). Devuelve `{ datos, salidas: [{ linea, destino,
   rotulo, hora }] }`: las salidas de las dos horas siguientes, como mucho 20. `hora` va en
   milisegundos, `destino` es la parada final y `rotulo`, lo que pone el autobús
   ("MADRID (Moncloa) por Urb. Montellano"). `datos` es la versión del GTFS.
@@ -51,7 +52,7 @@ una pudiera tumbar la otra y que las dos gastaran el mismo límite de peticiones
 - **Memoria**: los 1,4 millones de pasos por parada se guardan agrupados en unos 4.600
   recorridos. Leerlo cuesta unos segundos y en reposo ocupa unos 25 MB; durante la lectura el
   proceso llega a unos 300 MB.
-- **Respuestas de error**: 400 si el código no son cinco cifras; 404 si la parada no está en el
+- **Respuestas de error**: 400 si el código no son de una a cinco cifras; 404 si la parada no está en el
   GTFS (una parada que solo es final de línea da una lista vacía, no 404); 503 sin horarios.
 - **Registro**: se anota `/crtm/salidas`, sin la parada.
 - **Licencia del Consorcio** (crtm.es/licencia-de-uso): la app tiene que mostrar «Powered by

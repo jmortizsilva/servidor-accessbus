@@ -110,9 +110,11 @@ export async function crearServidor(opciones: {
     `${PREFIJO_CRTM}/paradas/:codigo/salidas`,
     async (request, reply) => {
       if (!autorizada(request, reply)) return reply;
-      // Las paradas del Consorcio tienen cinco cifras, con los ceros a la izquierda ("06516").
+      // Casi todas las paradas del Consorcio tienen cinco cifras, con los ceros a la izquierda
+      // ("06516"), pero 362 de Madrid capital tienen de dos a cuatro ("1069"). Se buscan tal
+      // cual: rellenar con ceros daría otra parada o ninguna.
       const { codigo } = request.params;
-      if (!/^\d{5}$/.test(codigo)) {
+      if (!/^\d{1,5}$/.test(codigo)) {
         return reply.code(400).send({ error: 'parada no valida' });
       }
       const respuesta = opciones.crtm?.salidas(codigo, ahora());

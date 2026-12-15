@@ -188,11 +188,18 @@ describe('horarios de los interurbanos', () => {
     expect((await pedir('06516', '')).statusCode).toBe(401);
   });
 
-  it('un código que no son cinco cifras, 400, y no llega a consultarse', async () => {
+  it('un código que no son de una a cinco cifras, 400, y no llega a consultarse', async () => {
     const antes = consultadas.length;
-    expect((await pedir('6516')).statusCode).toBe(400);
+    expect((await pedir('065160')).statusCode).toBe(400);
     expect((await pedir('06516x')).statusCode).toBe(400);
     expect(consultadas.length).toBe(antes);
+  });
+
+  // Las paradas de Madrid capital tienen códigos cortos en el GTFS ("1069"): con la regla de
+  // cinco cifras daban 400 y la app no podía enseñar sus horarios.
+  it('un código corto se consulta tal cual, sin rellenar con ceros', async () => {
+    await pedir('1069');
+    expect(consultadas.at(-1)).toBe('1069');
   });
 
   it('una parada que no está en el GTFS, 404', async () => {
