@@ -10,7 +10,7 @@ import type { Muestra } from './crtm.mts';
 // Paradas intermedias de varias operadoras y zonas, más 8_17277, que es cabecera de la 212 en un
 // sentido y sirve de control: ahí todo debería ser horario.
 const PARADAS_POR_DEFECTO = [
-  '8_06516', // Majadahonda, Zoco: 671–691 y nocturnas
+  '8_06516', // Collado Villalba, Zoco: 671–691 y nocturnas
   '8_09186', // 691, intermedia
   '8_09208', // 691, intermedia
   '8_17299', // 210, 212, 215
